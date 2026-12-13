@@ -6,7 +6,7 @@ const codes={ib:'IB',tr:'TR',pea:'B+',bourso:'B+'}, colors=['#1b7659','#88b598',
 const icons={eye:'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Zm13 0a3 3 0 1 1-6 0 3 3 0 1 1 6 0',hide:'M3 3l18 18M10 5q7-1 12 7l-3 4m-3 2Q8 22 2 12l3-4m5 2a3 3 0 0 0 4 4',sync:'M3 11a9 9 0 0 1 15-6l3 3m0-5v5h-5m5 5a9 9 0 0 1-15 6l-3-3m0 5v-5h5',arrow:'M5 12h14m-6-6 6 6-6 6',clock:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l3 2',up:'M5 19 19 5M6 5h13v13',down:'M5 5l14 14M6 19h13V6',lock:'M6 10V8a6 6 0 0 1 12 0v2M4 10h16v11H4zM12 14v3'}
 const icon=(key,s=18)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${icons[key]}"/></svg>`
 const esc=x=>String(x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c])
-let journalView='fills',data,accounts={},rows=[],groups=[],hidden=localStorage.getItem('mask')==='yes',period=365,mode='nav',filter='all',search='',sort='value',sign=-1,noticeTimer,chartPoints=[],busy=false
+let journalView='fills',data,accounts={},rows=[],groups=[],hidden=localStorage.getItem('mask')==='yes',period=180,mode='nav',filter='all',search='',sort='value',sign=-1,noticeTimer,chartPoints=[],busy=false
 const num=(n,d=2)=>Number(n).toLocaleString('fr-FR',{minimumFractionDigits:d,maximumFractionDigits:d})
 const money=(n,c='EUR')=>n==null?'—':hidden?'••••':num(n)+(c==='USD'?' $':' €')
 const pct=(n,d=1)=>(n>0?'+':'')+num(n,d)+' %'
@@ -25,7 +25,7 @@ let displayNames={}
 
 let scopeChoice='',scopeUnit='EUR',carry=[]
 const allNames={...labels}
-const scopes={held:'Titres · relevés réels',model:'Simulation · tous les titres',model_ib:'Simulation · IBKR',model_pea:'Simulation · PEA',model_tr:'Simulation · Trade Republic',held_pea:'Titres PEA · relevés',held_tr:'Titres TR · relevés',net:'Tous les comptes · net',gross:'Tous les avoirs · brut',invested:'Portefeuilles et espèces',bank:'Comptes courants et livrets'}
+const scopes={held:'Titres · relevés réels',held_pea:'Titres PEA · relevés',held_tr:'Titres TR · relevés',net:'Tous les comptes · net',gross:'Tous les avoirs · brut',invested:'Portefeuilles et espèces',bank:'Comptes courants et livrets'}
 const definitions=[
  ['Interactive Brokers',['ib'],'Compte-titres · USD'],
  ['BoursoBank',['pea','bourso'],'PEA et compte courant'],
@@ -73,15 +73,22 @@ function cashDetail(){
 function chart(){
   const available={...scopes,...labels}
   const keys=Object.keys(available).filter(k=>data.tracks[k]?.length||(k==='ib'&&data.history.length))
-  if(!scopeChoice||!keys.includes(scopeChoice))scopeChoice=data.tracks.held?.length>1?'held':keys.includes('model')?'model':keys[0]
+  if(!scopeChoice||!keys.includes(scopeChoice))scopeChoice=data.history.length&&keys.includes('ib')?'ib':keys[0]
   if(!keys.length){chartPoints=[];return `<section class="card chart"><h2>Évolution</h2><p class="notice">En attente du premier relevé.</p>${link('Voir les connexions','sources')}</section>`}
-  const simulated=scopeChoice.startsWith('model')
   const ib=scopeChoice==='ib'&&data.history.length
   if(!ib&&mode==='ret')mode='nav'
   const all=ib?data.history:data.tracks[scopeChoice]
   scopeUnit=ib?'USD':'EUR'
-  const cutoff=Date.parse(all.at(-1)[0])-period*86400000
-  const i=Math.max(0,all.findIndex(r=>Date.parse(r[0])>=cutoff))
+  const endDay=new Date(all.at(-1)[0])
+  const cutoffDay=new Date(endDay)
+  if(period===7)cutoffDay.setUTCDate(endDay.getUTCDate()-7)
+  else {
+    cutoffDay.setUTCDate(1)
+    cutoffDay.setUTCMonth(endDay.getUTCMonth()-({30:1,90:3,180:6,365:12}[period]))
+    const monthEnd=new Date(Date.UTC(cutoffDay.getUTCFullYear(),cutoffDay.getUTCMonth()+1,0))
+    cutoffDay.setUTCDate(Math.min(endDay.getUTCDate(),monthEnd.getUTCDate()))
+  }
+  const i=ib?Math.max(0,all.findLastIndex(r=>Date.parse(r[0])<=cutoffDay)):Math.max(0,all.findIndex(r=>Date.parse(r[0])>=cutoffDay))
   const base=all[i]?.[2]
   if(mode==='ret'&&(base==null||base===-1))mode='nav'
   const displayed=all.slice(i).filter(r=>mode!=='ret'||r[2]!=null)
@@ -89,11 +96,10 @@ function chart(){
   chartPoints=displayed.map(r=>[r[0],mode!=='ret'?r[1]:((1+r[2])/(1+base)-1)*100])
   const latest=chartPoints.at(-1),start=chartPoints[0],diff=latest[1]-start[1],one=chartPoints.length===1
   const dateRange=(one?'':day(start[0],start[0].slice(0,4)!==latest[0].slice(0,4))+' – ')+day(latest[0],true)
-  const help=simulated?'Simulation à quantités actuelles constantes, hors espèces, frais et dividendes.':scopeChoice.startsWith('held')?'Relevés disponibles · titres seuls, apports et retraits inclus':ib?(mode==='ret'?'Rendement pondéré dans le temps':'Variation avec apports et retraits'):carry.some(Boolean)?'Certains soldes sont reportés du dernier relevé connu.':'Valeurs des comptes à la dernière lecture du jour'
+  const help=scopeChoice.startsWith('held')?'Relevés disponibles · titres seuls, apports et retraits inclus':ib?(mode==='ret'?'Rendement pondéré dans le temps':'Valeur du compte, apports et retraits inclus'):carry.some(Boolean)?'Certains soldes sont reportés du dernier relevé connu.':'Valeurs des comptes à la dernière lecture du jour'
   return `<section class="card chart"><div class="split chart-top"><h2>Évolution</h2><select id="scope" aria-label="Périmètre du graphique">${keys.map(k=>`<option value="${k}" ${k===scopeChoice?'selected':''}>${available[k]}</option>`).join('')}</select></div>
-  ${simulated?'<div style="font-size:13px;color:#79541c;background:#fff5da;padding:8px 12px;border-radius:9px">Simulation · prix passés appliqués aux quantités actuelles</div>':''}
   <div class="split"><div><div class="flex"><div class="chartval">${mode!=='ret'?money(latest[1],scopeUnit):pct(latest[1],2)}</div>${!one&&mode!=='ret'&&!hidden?`<span class="chip ${diff<0?'neg':'pos'}" style="margin-top:12px">${diff>0?'+':''}${money(diff,scopeUnit)}</span>`:''}</div>
-  <div class="meta">${ib?'PortfolioAnalyst · ':''}${dateRange}</div></div>${ib?tab([['nav','Valeur'],['ret','Perf.']],mode,'mode'):''}</div>
+  <div class="meta">${ib?'IBKR · PortfolioAnalyst · ':''}${dateRange}</div></div>${ib?tab([['nav','Valeur'],['ret','Perf.']],mode,'mode'):''}</div>
   ${one?`<div class="first-day"><div class="baseline"><i></i><span>${day(latest[0])}</span></div><div><h3>Premier point enregistré</h3><p class="sub">La courbe apparaîtra au deuxième jour de données.</p>${scopeChoice!=='ib'&&labels.ib&&data.history.length?'<button class="more" data-graph="ib">Explorer l’historique IBKR →</button>':''}</div></div>`:
   `<div class="plot"><canvas aria-label="Historique · ${available[scopeChoice]}" role="img"></canvas><div class="tip" hidden></div></div>`}
   <div class="split"><span class="sub">${help}</span>${tab([[7,'7 J'],[30,'1 M'],[90,'3 M'],[180,'6 M'],[365,'1 A']],period,'period')}</div></section>`
@@ -185,16 +191,26 @@ function bankRow(k,title,sub,amount,info){
 function accountsCard(){
   return `<section class="card accounts"><div class="split"><h2>Mes établissements</h2>${link('Détail','comptes')}</div>${groups.map((g,i)=>bankRow(g.s?.key||g.keys[0],g.name,g.desc,g.s?g.amount:null,'g'+i)).join('')}</section>`
 }
+function latentRate(r){
+  if(r.pnl==null||r.value==null)return null
+  const basis=Math.abs(r.value-r.pnl)
+  return basis>1e-8?100*r.pnl/basis:null
+}
+function showRate(r){
+  const rate=latentRate(r)
+  return rate==null?'—':hidden?'•••':pct(rate,2)
+}
 function positions(full){
   return `<section class="card"><div class="split tabletop"><h2>${full?'Liste des actifs':'Principales positions'}</h2>${full?`<div class="filters"><input aria-label="Rechercher un titre" class="search" placeholder="Rechercher un titre" value="${esc(search)}"><select aria-label="Compte" id="filter">${[['all','Tous les comptes'],...['ib','pea','tr'].filter(k=>labels[k]).map(k=>[k,labels[k]])].map(([k,t])=>`<option value="${k}" ${filter===k?'selected':''}>${t}</option>`).join('')}</select></div>`:link('Tout voir ('+rows.length+')','positions')}</div><div class="table" id="table"></div></section>`
 }
 function table(){
   if(!$('#table'))return
   const full=true
+  for(const r of rows)r.rate=latentRate(r)
   const visible=rows.filter(r=>!full||((filter==='all'||filter===r.account)&&[r.name,r.title,r.isin].join(' ').toLowerCase().includes(search.toLowerCase())))
     .sort((a,b)=>!full?b.value-a.value:a[sort]==null?1:b[sort]==null?-1:sign*(a[sort]-b[sort])).slice(0,full?Infinity:5)
   const th=(col,t)=>full?`<button data-sort="${col}">${t}${sort===col?(sign===1?' ↑':' ↓'):''}</button>`:t
-  $('#table').innerHTML=`<table><thead><tr><th>Instrument</th><th class="optional">Quantité</th><th class="optional">PRU</th><th class="optional">Cours du compte</th><th>${th('value','Valeur')}</th><th>${th('pnl','+/- latente')}</th></tr></thead><tbody>${visible.map(r=>`<tr data-row="${rows.indexOf(r)}"><td><button class="name" data-row="${rows.indexOf(r)}"><strong>${esc(r.title)}</strong><small>${r.account==='ib'?'IBKR':r.account==='pea'?'PEA':labels[r.account]}</small></button></td><td class="optional">${r.qty==null?'—':hidden?'•••':r.qty.toLocaleString('fr-FR',{maximumFractionDigits:6})}</td><td class="optional">${money(r.cost,r.unit)}</td><td class="optional">${money(r.price,r.currency)}</td><td><b>${money(r.value)}</b></td><td class="${cls(r.pnl)}">${money(r.pnl)}</td></tr>`).join('')}</tbody></table>`+(visible.length?'':'<p class="notice" style="padding-left:26px">Aucun titre correspondant.</p>')
+  $('#table').innerHTML=`<table><thead><tr><th>Instrument</th><th class="optional">Quantité</th><th class="optional">PRU</th><th class="optional">Cours du compte</th><th>${th('value','Valeur')}</th><th>${th('pnl','+/- latente')} · ${th('rate','%')}</th></tr></thead><tbody>${visible.map(r=>`<tr data-row="${rows.indexOf(r)}"><td><button class="name" data-row="${rows.indexOf(r)}"><strong>${esc(r.title)}</strong><small>${r.account==='ib'?'IBKR':r.account==='pea'?'PEA':labels[r.account]}</small></button></td><td class="optional">${r.qty==null?'—':hidden?'•••':r.qty.toLocaleString('fr-FR',{maximumFractionDigits:6})}</td><td class="optional">${money(r.cost,r.unit)}</td><td class="optional">${money(r.price,r.currency)}</td><td><b>${money(r.value)}</b></td><td class="${cls(r.pnl)}">${money(r.pnl)}<small style="color:inherit;font-weight:600">${showRate(r)}</small></td></tr>`).join('')}</tbody></table>`+(visible.length?'':'<p class="notice" style="padding-left:26px">Aucun titre correspondant.</p>')
 }
 
 
@@ -302,7 +318,7 @@ document.addEventListener('click',e=>{
   if(d.sort){sign=sort===d.sort?-sign:-1;sort=d.sort;table()}
   if(d.row){
     const r=rows[Number(d.row)]
-    show(r.title,`<p>${labels[r.account]} · ${esc(r.isin||r.name)}</p>`+line('Valeur',money(r.value))+line('Quantité',r.qty==null?'—':hidden?'•••':num(r.qty,6))+line('Prix de revient',money(r.cost,r.unit))+line('Cours du compte',money(r.price,r.currency))+line('Plus ou moins-value',money(r.pnl))+(r.direct?line('Dernier cours IBKR',money(r.direct.price,'USD'))+line('Variation IBKR',r.direct.change==null?'—':pct(r.direct.change,2))+'<p class="notice">'+day(parisDay(r.direct.time),true)+' · '+time(r.direct.time)+'</p>':'')+(r.refreshed?line('Estimation',money(r.estimate))+line('Cours indicatif',money(r.quote.price,r.quote.currency))+`<p class="notice">${r.quote.provider} · ${day(parisDay(r.quote.time))} à ${time(r.quote.time)}. Prix éventuellement différé, hors calcul du patrimoine.</p>`:'')+(r.account==='tr'?'<p class="notice">'+(r.qty==null?'Seule la valorisation est disponible pour cette ligne.':'Quantité et prix moyen lus dans le détail le '+day(r.detailDay||accounts.tr.date,true)+'. Le cours du compte et la plus-value sont estimés à partir de la valorisation arrondie.')+'</p>':''))
+    show(r.title,`<p>${labels[r.account]} · ${esc(r.isin||r.name)}</p>`+line('Valeur',money(r.value))+line('Quantité',r.qty==null?'—':hidden?'•••':num(r.qty,6))+line('Prix de revient',money(r.cost,r.unit))+line('Cours du compte',money(r.price,r.currency))+line('Plus ou moins-value',money(r.pnl)+' · '+showRate(r))+(r.direct?line('Dernier cours IBKR',money(r.direct.price,'USD'))+line('Variation IBKR',r.direct.change==null?'—':pct(r.direct.change,2))+'<p class="notice">'+day(parisDay(r.direct.time),true)+' · '+time(r.direct.time)+'</p>':'')+(r.refreshed?line('Estimation',money(r.estimate))+line('Cours indicatif',money(r.quote.price,r.quote.currency))+`<p class="notice">${r.quote.provider} · ${day(parisDay(r.quote.time))} à ${time(r.quote.time)}. Prix éventuellement différé, hors calcul du patrimoine.</p>`:'')+(r.account==='tr'?'<p class="notice">'+(r.qty==null?'Seule la valorisation est disponible pour cette ligne.':'Quantité et prix moyen lus dans le détail le '+day(r.detailDay||accounts.tr.date,true)+'. Le cours du compte et la plus-value sont estimés à partir de la valorisation arrondie.')+'</p>':''))
   }
 })
 $('#close').onclick=()=>$('#detail').close()
@@ -321,7 +337,7 @@ async function load(force=false){
     if(!response.ok)throw Error()
     const old=data
     data=await response.json()
-    if(!old||force||JSON.stringify(old.journal?.checks)!==JSON.stringify(data.journal?.checks)||old.tracks.model?.length!==data.tracks.model?.length||old.quoteCheck!==data.quoteCheck||$('#offline')||JSON.stringify(old.accounts)!==JSON.stringify(data.accounts)||old.today!==data.today||Math.floor(old.now/60)!==Math.floor(data.now/60)){
+    if(!old||force||JSON.stringify(old.journal?.checks)!==JSON.stringify(data.journal?.checks)||old.quoteCheck!==data.quoteCheck||$('#offline')||JSON.stringify(old.accounts)!==JSON.stringify(data.accounts)||old.today!==data.today||Math.floor(old.now/60)!==Math.floor(data.now/60)){
       if(!document.activeElement?.matches('input,select,summary')&&!$('details[open]'))render()
     }else derive()
     if(force)msg('Serveur relu. Les heures de lecture figurent sous chaque solde.')

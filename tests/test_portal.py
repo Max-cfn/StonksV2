@@ -141,12 +141,12 @@ class TestPortal(TestCase):
         capture({'tr':{'total':110,'cash':0,'rows':[['Test',110]]}})
         self.assertIsNone(ledger.read()['accounts']['tr']['rows'][0]['qty'])
 
-    def test_basket_uses_common_sessions_and_historical_fx(self):
-        import quotes
-        lines=[('A',2,'USD'),('B',1,'EUR')]
-        prices={'A':{'x':12,'y':20},'B':{'x':10,'y':12},'EURUSD=X':{'x':1.2}}
-        self.assertEqual(quotes.combine(lines,prices),[['x',30,0]])
-        self.assertEqual(quotes.combine(lines,{}),[])
+    def test_real_holdings_require_shared_dates(self):
+        for key in ('ib','pea','tr'):
+            ledger.save([ledger.snapshot(key,12,2,[ledger.line('ABC',2,5,10)],'Test',day='2025-01-03')])
+        ledger.save([ledger.snapshot('ib',15,3,[ledger.line('ABC',2,6,12)],'Test',day='2025-01-04')])
+        self.assertEqual(ledger.read()['tracks']['held'],[['2025-01-03',30,0]])
+
     def test_archives_are_separate_from_balances(self):
         with ledger.database() as db:
             db.execute("CREATE TABLE security_archive(source TEXT,day TEXT,eur REAL)")
