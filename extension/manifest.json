@@ -1,0 +1,30 @@
+{
+  "manifest_version": 3,
+  "name": "Stonks · Lecture locale",
+  "version": "1.0.0",
+  "description": "Lit les montants visibles des vues de portefeuille sélectionnées et les envoie à votre portail Tailscale.",
+  "key": "__KEY__",
+  "host_permissions": [
+    "__PORTAL__/*"
+  ],
+  "background": {
+    "service_worker": "relay.js"
+  },
+  "action": {
+    "default_title": "Ouvrir Stonks"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.interactivebrokers.co.uk/portal/*",
+        "https://app.traderepublic.com/boards/*",
+        "https://clients.boursobank.com/compte/pea/*",
+        "https://monespace.lcl.fr/synthese/*"
+      ],
+      "js": [
+        "read.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}
