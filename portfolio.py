@@ -44,6 +44,21 @@ def series(db,enabled):
             if not keys or not set(keys).intersection(updates) or not set(keys)<=latest.keys():
                 continue
             out[group].append([d,sum(latest[k] for k in keys),len(set(keys)-updates.keys())])
+    # Archival security-only totals never enter the current account ledger.
+    security={k:{} for k in enabled if k in INVESTED}
+    if db.execute("SELECT 1 FROM sqlite_master WHERE name='security_archive'").fetchone():
+        for k,d,v in db.execute('SELECT source,day,eur FROM security_archive'):
+            if k in security:
+                security[k][d]=v
+    for k,d,payload in db.execute("""SELECT source,day,payload FROM snapshots WHERE id IN
+        (SELECT max(id) FROM snapshots GROUP BY source,day)"""):
+        if k in security:
+            a=json.loads(payload)
+            security[k][d]=sum(r['value'] for r in a['rows'])/a['fx']
+    for k,points in security.items():
+        out['held_'+k]=[[d,v,0] for d,v in sorted(points.items())]
+    shared=set.intersection(*(set(v) for v in security.values())) if security else set()
+    out['held']=[[d,sum(v[d] for v in security.values()),0] for d in sorted(shared)]
     return dict(**out,**tracks)
 
 def save_market(db,items,rows,now,number):

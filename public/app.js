@@ -6,7 +6,7 @@ const codes={ib:'IB',tr:'TR',pea:'B+',bourso:'B+'}, colors=['#1b7659','#88b598',
 const icons={eye:'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Zm13 0a3 3 0 1 1-6 0 3 3 0 1 1 6 0',hide:'M3 3l18 18M10 5q7-1 12 7l-3 4m-3 2Q8 22 2 12l3-4m5 2a3 3 0 0 0 4 4',sync:'M3 11a9 9 0 0 1 15-6l3 3m0-5v5h-5m5 5a9 9 0 0 1-15 6l-3-3m0 5v-5h5',arrow:'M5 12h14m-6-6 6 6-6 6',clock:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l3 2',up:'M5 19 19 5M6 5h13v13',down:'M5 5l14 14M6 19h13V6',lock:'M6 10V8a6 6 0 0 1 12 0v2M4 10h16v11H4zM12 14v3'}
 const icon=(key,s=18)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${icons[key]}"/></svg>`
 const esc=x=>String(x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c])
-let journalView='fills',data,accounts={},rows=[],groups=[],hidden=localStorage.getItem('mask')==='yes',period=90,mode='nav',filter='all',search='',sort='value',sign=-1,noticeTimer,chartPoints=[],busy=false
+let journalView='fills',data,accounts={},rows=[],groups=[],hidden=localStorage.getItem('mask')==='yes',period=365,mode='nav',filter='all',search='',sort='value',sign=-1,noticeTimer,chartPoints=[],busy=false
 const num=(n,d=2)=>Number(n).toLocaleString('fr-FR',{minimumFractionDigits:d,maximumFractionDigits:d})
 const money=(n,c='EUR')=>n==null?'—':hidden?'••••':num(n)+(c==='USD'?' $':' €')
 const pct=(n,d=1)=>(n>0?'+':'')+num(n,d)+' %'
@@ -25,7 +25,7 @@ let displayNames={}
 
 let scopeChoice='',scopeUnit='EUR',carry=[]
 const allNames={...labels}
-const scopes={net:'Tous les comptes · net',gross:'Tous les avoirs · brut',invested:'Portefeuilles et espèces',bank:'Comptes courants et livrets'}
+const scopes={held:'Titres · relevés réels',model:'Simulation · tous les titres',model_ib:'Simulation · IBKR',model_pea:'Simulation · PEA',model_tr:'Simulation · Trade Republic',held_pea:'Titres PEA · relevés',held_tr:'Titres TR · relevés',net:'Tous les comptes · net',gross:'Tous les avoirs · brut',invested:'Portefeuilles et espèces',bank:'Comptes courants et livrets'}
 const definitions=[
  ['Interactive Brokers',['ib'],'Compte-titres · USD'],
  ['BoursoBank',['pea','bourso'],'PEA et compte courant'],
@@ -73,8 +73,9 @@ function cashDetail(){
 function chart(){
   const available={...scopes,...labels}
   const keys=Object.keys(available).filter(k=>data.tracks[k]?.length||(k==='ib'&&data.history.length))
-  if(!scopeChoice||!keys.includes(scopeChoice))scopeChoice=keys.includes('net')?'net':keys[0]
+  if(!scopeChoice||!keys.includes(scopeChoice))scopeChoice=data.tracks.held?.length>1?'held':keys.includes('model')?'model':keys[0]
   if(!keys.length){chartPoints=[];return `<section class="card chart"><h2>Évolution</h2><p class="notice">En attente du premier relevé.</p>${link('Voir les connexions','sources')}</section>`}
+  const simulated=scopeChoice.startsWith('model')
   const ib=scopeChoice==='ib'&&data.history.length
   if(!ib&&mode==='ret')mode='nav'
   const all=ib?data.history:data.tracks[scopeChoice]
@@ -88,8 +89,9 @@ function chart(){
   chartPoints=displayed.map(r=>[r[0],mode!=='ret'?r[1]:((1+r[2])/(1+base)-1)*100])
   const latest=chartPoints.at(-1),start=chartPoints[0],diff=latest[1]-start[1],one=chartPoints.length===1
   const dateRange=(one?'':day(start[0],start[0].slice(0,4)!==latest[0].slice(0,4))+' – ')+day(latest[0],true)
-  const help=ib?(mode==='ret'?'Rendement pondéré dans le temps':'Variation avec apports et retraits'):carry.some(Boolean)?'Certains soldes sont reportés du dernier relevé connu.':'Valeurs des comptes à la dernière lecture du jour'
+  const help=simulated?'Simulation à quantités actuelles constantes, hors espèces, frais et dividendes.':scopeChoice.startsWith('held')?'Relevés disponibles · titres seuls, apports et retraits inclus':ib?(mode==='ret'?'Rendement pondéré dans le temps':'Variation avec apports et retraits'):carry.some(Boolean)?'Certains soldes sont reportés du dernier relevé connu.':'Valeurs des comptes à la dernière lecture du jour'
   return `<section class="card chart"><div class="split chart-top"><h2>Évolution</h2><select id="scope" aria-label="Périmètre du graphique">${keys.map(k=>`<option value="${k}" ${k===scopeChoice?'selected':''}>${available[k]}</option>`).join('')}</select></div>
+  ${simulated?'<div style="font-size:13px;color:#79541c;background:#fff5da;padding:8px 12px;border-radius:9px">Simulation · prix passés appliqués aux quantités actuelles</div>':''}
   <div class="split"><div><div class="flex"><div class="chartval">${mode!=='ret'?money(latest[1],scopeUnit):pct(latest[1],2)}</div>${!one&&mode!=='ret'&&!hidden?`<span class="chip ${diff<0?'neg':'pos'}" style="margin-top:12px">${diff>0?'+':''}${money(diff,scopeUnit)}</span>`:''}</div>
   <div class="meta">${ib?'PortfolioAnalyst · ':''}${dateRange}</div></div>${ib?tab([['nav','Valeur'],['ret','Perf.']],mode,'mode'):''}</div>
   ${one?`<div class="first-day"><div class="baseline"><i></i><span>${day(latest[0])}</span></div><div><h3>Premier point enregistré</h3><p class="sub">La courbe apparaîtra au deuxième jour de données.</p>${scopeChoice!=='ib'&&labels.ib&&data.history.length?'<button class="more" data-graph="ib">Explorer l’historique IBKR →</button>':''}</div></div>`:
@@ -113,6 +115,16 @@ function marketCard(){
   return `<section class="card indicative"><div class="split tabletop"><div><h2>Valorisation indicative</h2><p class="sub">Titres hors espèces · ${quoted.length} sur ${rows.length} réévalués</p></div><div class="right"><strong>${money(total)}</strong> <span class="${cls(delta)}">${delta>0&&!hidden?'+':''}${money(delta)}</span></div></div>
     <div class="market-split">${by.map(({k,items,value,n})=>`<button data-info="${k}" class="estimate"><small>${labels[k]}</small><b>${money(value)}</b><small>${n} / ${items.length} cours · ${items.some(r=>r.refreshed&&r.quote.provider==='IBKR')?'IBKR'+(items.some(r=>r.refreshed&&r.quote.provider!=='IBKR')?' et Yahoo':''):n?'Yahoo Finance':'Dernier relevé'}</small></button>`).join('')}</div>
     <p class="sub">Écart avec les titres aux valeurs de compte. ${times.length?`Cours le plus ancien du ${day(parisDay(oldest))} à ${time(oldest)}.`:''} ${quoted.length<rows.length?'Les lignes sans quantité ou cotation fiable restent à leur dernière valeur de compte.':''} Prix potentiellement différés. Le patrimoine net conserve les valorisations des établissements.</p></section>`
+}
+
+
+function assetCard(){
+  const total=rows.reduce((n,r)=>n+r.value,0)
+  const estimate=rows.reduce((n,r)=>n+r.estimate,0)
+  return `<section class="card net"><div class="split"><h2>Valeur des titres</h2><a href="#comptes" class="chip">Patrimoine ${icon('up',12)}</a></div>
+  <div class="big">${money(total)}</div><p style="color:#d5e6db;margin-bottom:16px">${rows.length} lignes · hors espèces</p>
+  ${['ib','pea','tr'].filter(k=>accounts[k]).map(k=>`<button style="width:100%;border-top:1px solid #ffffff30;padding:12px 0" class="split" data-info="${k}"><span>${labels[k]}</span><b>${money(rows.filter(r=>r.account===k).reduce((s,r)=>s+r.value,0))}</b></button>`).join('')}
+  <div class="split" style="color:#bcf47c;margin-top:12px">Estimation de marché <b>${money(estimate)}</b></div></section>`
 }
 
 function headline(brut,debt){
@@ -174,11 +186,11 @@ function accountsCard(){
   return `<section class="card accounts"><div class="split"><h2>Mes établissements</h2>${link('Détail','comptes')}</div>${groups.map((g,i)=>bankRow(g.s?.key||g.keys[0],g.name,g.desc,g.s?g.amount:null,'g'+i)).join('')}</section>`
 }
 function positions(full){
-  return `<section class="card"><div class="split tabletop"><h2>${full?'Titres détenus':'Principales positions'}</h2>${full?`<div class="filters"><input aria-label="Rechercher un titre" class="search" placeholder="Rechercher un titre" value="${esc(search)}"><select aria-label="Compte" id="filter">${[['all','Tous les comptes'],...['ib','pea','tr'].filter(k=>labels[k]).map(k=>[k,labels[k]])].map(([k,t])=>`<option value="${k}" ${filter===k?'selected':''}>${t}</option>`).join('')}</select></div>`:link('Tout voir ('+rows.length+')','positions')}</div><div class="table" id="table"></div></section>`
+  return `<section class="card"><div class="split tabletop"><h2>${full?'Liste des actifs':'Principales positions'}</h2>${full?`<div class="filters"><input aria-label="Rechercher un titre" class="search" placeholder="Rechercher un titre" value="${esc(search)}"><select aria-label="Compte" id="filter">${[['all','Tous les comptes'],...['ib','pea','tr'].filter(k=>labels[k]).map(k=>[k,labels[k]])].map(([k,t])=>`<option value="${k}" ${filter===k?'selected':''}>${t}</option>`).join('')}</select></div>`:link('Tout voir ('+rows.length+')','positions')}</div><div class="table" id="table"></div></section>`
 }
 function table(){
   if(!$('#table'))return
-  const full=location.hash==='#positions'
+  const full=true
   const visible=rows.filter(r=>!full||((filter==='all'||filter===r.account)&&[r.name,r.title,r.isin].join(' ').toLowerCase().includes(search.toLowerCase())))
     .sort((a,b)=>!full?b.value-a.value:a[sort]==null?1:b[sort]==null?-1:sign*(a[sort]-b[sort])).slice(0,full?Infinity:5)
   const th=(col,t)=>full?`<button data-sort="${col}">${t}${sort===col?(sign===1?' ↑':' ↓'):''}</button>`:t
@@ -259,7 +271,7 @@ function render(){
   if(!data)return
   derive()
   const page=location.hash.slice(1)||'accueil'
-  const pages={accueil:'Mon patrimoine',comptes:'Comptes et crédit',positions:'Positions',sources:'Connexions'}
+  const pages={accueil:'Mes actifs',comptes:'Comptes et crédit',positions:'Positions',sources:'Connexions'}
   const gross=groups.reduce((a,g)=>a+g.amount,0),all=Object.values(accounts)
   const older=all.filter(a=>a.date<data.today)
   const missing=Object.keys(labels).filter(k=>!accounts[k])
@@ -271,8 +283,8 @@ function render(){
   document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('active',a.hash==='#'+page))
   const freshest=all.length?Math.max(...all.map(a=>a.at)):0
   main.innerHTML=`<div class="title"><h1>${pages[page]||pages.accueil}</h1><div class="meta">${icon('clock',15)} ${freshest?'Dernière lecture · '+day(new Date(freshest*1000).toLocaleDateString('sv-SE',{timeZone:'Europe/Paris'}))+' à '+time(freshest):'Aucune lecture'}</div></div>${warning?`<div class="note">${warning}</div>`:''}`+
-    (page==='positions'?marketCard()+positions(true)+journalSection():page==='comptes'?liquidityCard()+accountsPage():page==='sources'?sources():
-    `<div class="grid top">${headline(gross,-euro('loan'))}${allocation(gross)}</div><div class="grid lower">${chart()}${accountsCard()}</div>${liquidityCard()}${marketCard()}${positions(false)}`)+
+    (page==='positions'?marketCard()+positions(true)+journalSection():page==='comptes'?'<div class="grid top">'+headline(gross,-euro('loan'))+allocation(gross)+'</div>'+liquidityCard()+accountsPage():page==='sources'?sources():
+    `<div class="grid lower">${chart()}${assetCard()}</div>${positions(true)}${marketCard()}`)+
     `<footer class="foot"><p>${active.length?active.length+' comptes lus par Chrome depuis moins de 3 min.':'Derniers soldes enregistrés. Pas de liaison Chrome active depuis 3 min.'} <a class="linky" href="#sources">Gérer les connexions</a></p><p>Actualiser relit le serveur et vérifie les cours indicatifs Yahoo Finance, sans forcer une connexion bancaire. Les cours indicatifs sont visibles dans le détail des titres et exclus du total.</p>${page==='comptes'?'':fx()}</footer>`
   table();draw()
   if($('#scope'))$('#scope').onchange=e=>{scopeChoice=e.target.value;mode='nav';render()}
@@ -309,7 +321,7 @@ async function load(force=false){
     if(!response.ok)throw Error()
     const old=data
     data=await response.json()
-    if(!old||force||JSON.stringify(old.journal?.checks)!==JSON.stringify(data.journal?.checks)||old.quoteCheck!==data.quoteCheck||$('#offline')||JSON.stringify(old.accounts)!==JSON.stringify(data.accounts)||old.today!==data.today||Math.floor(old.now/60)!==Math.floor(data.now/60)){
+    if(!old||force||JSON.stringify(old.journal?.checks)!==JSON.stringify(data.journal?.checks)||old.tracks.model?.length!==data.tracks.model?.length||old.quoteCheck!==data.quoteCheck||$('#offline')||JSON.stringify(old.accounts)!==JSON.stringify(data.accounts)||old.today!==data.today||Math.floor(old.now/60)!==Math.floor(data.now/60)){
       if(!document.activeElement?.matches('input,select,summary')&&!$('details[open]'))render()
     }else derive()
     if(force)msg('Serveur relu. Les heures de lecture figurent sous chaque solde.')

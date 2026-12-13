@@ -73,3 +73,71 @@ def background():
             pass
         now=datetime.now(timezone.utc)
         time.sleep(60 if not prices or len(prices)==1 or now.weekday()<5 and 6<=now.hour<=22 else 1800)
+
+# Backtest of today's basket, isolated from observed balances.
+closes={}
+last_history=0
+
+def daily(pair):
+    ticker,currency=pair
+    try:
+        req=Request('https://query1.finance.yahoo.com/v8/finance/chart/'+ticker+'?interval=1d&range=1y',
+                    headers={'User-Agent':'Mozilla/5.0'})
+        with urlopen(req,timeout=9) as res:
+            r=json.loads(res.read(1500000))['chart']['result'][0]
+        if r['meta']['currency']!=currency or r['meta']['symbol']!=ticker:
+            return
+        from zoneinfo import ZoneInfo
+        tz=ZoneInfo(r['meta']['exchangeTimezoneName'])
+        values={datetime.fromtimestamp(t,tz).date().isoformat():number(p)
+                for t,p in zip(r['timestamp'],r['indicators']['quote'][0]['close'])
+                if p and p>0}
+        if values:
+            return ticker,values
+    except Exception:
+        return
+
+def basket(accounts):
+    tracks={}
+    parts=[]
+    allowed=symbols(accounts)
+    for k in ('ib','pea','tr'):
+        holdings=accounts.get(k,{}).get('rows',[])
+        if not holdings:
+            continue
+        lines=[]
+        for r in holdings:
+            symbol=(r['name'] if k=='ib' else PARIS_MAP.get(r['isin']) if k=='pea'
+                    else TR_MAP.get(r['name'],[None])[0])
+            if symbol not in allowed or r['qty'] is None:
+                return {}
+            lines.append((symbol,r['qty'],allowed[symbol]))
+        parts.extend(lines)
+        tracks['model_'+k]=combine(lines,closes)
+    if parts:
+        tracks['model']=combine(parts,closes)
+    return tracks
+
+def combine(lines,prices):
+    required={s for s,q,c in lines}
+    if any(c=='USD' for s,q,c in lines):
+        required.add('EURUSD=X')
+    if not required or not required<=prices.keys():
+        return []
+    days=set.intersection(*(set(prices[s]) for s in required))
+    return [[d,round(sum(q*prices[s][d]/(prices['EURUSD=X'][d] if c=='USD' else 1)
+                         for s,q,c in lines),2),0] for d in sorted(days)]
+
+def history_worker():
+    global closes
+    if os.getenv('MARKET_QUOTES','1')=='0':
+        return
+    while True:
+        try:
+            wanted=symbols(read()['accounts'])
+            with ThreadPoolExecutor(4) as pool:
+                fresh=dict(x for x in pool.map(daily,wanted.items()) if x)
+            closes={**closes,**fresh}
+            time.sleep(14400 if wanted and len(fresh)==len(wanted) else 300)
+        except Exception:
+            time.sleep(300)

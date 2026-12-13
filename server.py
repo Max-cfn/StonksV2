@@ -28,6 +28,7 @@ def authorized(env):
 def api(env,path,method):
     if path=='/api/state' and method=='GET':
         d=ledger.read()
+        d["tracks"].update(quotes.basket(d["accounts"]))
         return dict(**d,quotes=quotes.prices,map=quotes.PARIS_MAP,trMap=quotes.TR_MAP,labels=quotes.LABELS,quoteCheck=quotes.attempt)
     if method!='POST' or env.get('CONTENT_TYPE','').split(';')[0]!='application/json':
         raise PermissionError
@@ -72,4 +73,5 @@ if __name__=='__main__':
     assert all(os.environ.get(k) for k in ('PORTAL_HOST','OWNER_SHA','EXT_ID'))
     ledger.init()
     threading.Thread(target=quotes.background,daemon=True).start()
+    threading.Thread(target=quotes.history_worker,daemon=True).start()
     serve(app,host='0.0.0.0',port=8080,max_request_body_size=160000,threads=6,expose_tracebacks=False)

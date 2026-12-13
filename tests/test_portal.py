@@ -140,3 +140,18 @@ class TestPortal(TestCase):
         self.assertEqual(ledger.read()['accounts']['tr']['rows'][0]['qty'],10)
         capture({'tr':{'total':110,'cash':0,'rows':[['Test',110]]}})
         self.assertIsNone(ledger.read()['accounts']['tr']['rows'][0]['qty'])
+
+    def test_basket_uses_common_sessions_and_historical_fx(self):
+        import quotes
+        lines=[('A',2,'USD'),('B',1,'EUR')]
+        prices={'A':{'x':12,'y':20},'B':{'x':10,'y':12},'EURUSD=X':{'x':1.2}}
+        self.assertEqual(quotes.combine(lines,prices),[['x',30,0]])
+        self.assertEqual(quotes.combine(lines,{}),[])
+    def test_archives_are_separate_from_balances(self):
+        with ledger.database() as db:
+            db.execute("CREATE TABLE security_archive(source TEXT,day TEXT,eur REAL)")
+            db.execute("INSERT INTO security_archive VALUES('tr','2025-01-02',40)")
+        d=ledger.read()
+        self.assertEqual(d['tracks']['held_tr'],[['2025-01-02',40,0]])
+        self.assertFalse(d['accounts'])
+        self.assertFalse(d['tracks']['held'])
