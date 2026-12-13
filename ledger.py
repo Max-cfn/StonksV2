@@ -1,5 +1,6 @@
 """One immutable observation per source, last successful observation wins."""
 import journal
+import portfolio
 import json
 import math
 import os
@@ -53,6 +54,7 @@ def database():
 def init():
     with database() as db:
         db.executescript(journal.SCHEMA+"""
+        CREATE TABLE IF NOT EXISTS ib_quotes(symbol TEXT PRIMARY KEY,price REAL,ts INTEGER,change REAL);
         CREATE TABLE IF NOT EXISTS snapshots(
             id INTEGER PRIMARY KEY, source TEXT, day TEXT, payload TEXT NOT NULL);
         CREATE INDEX IF NOT EXISTS by_day ON snapshots(source,day DESC,id DESC);
@@ -63,7 +65,8 @@ def latest(db,key):
     r = db.execute('SELECT payload FROM snapshots WHERE source=? ORDER BY day DESC,id DESC LIMIT 1',(key,)).fetchone()
     return json.loads(r[0]) if r else None
 
-def save(items,series=(),allow_history=False,connector=False,trades=None):
+def save(items,series=(),allow_history=False,connector=False,trades=None,market=None):
+    items=[s for s in items if s['key'] in portfolio.scope()]
     if not items or len(set(i['key'] for i in items))!=len(items):
         raise Reject('Lecture incomplète ou plusieurs comptes du même type.')
     with database() as db:
@@ -80,6 +83,8 @@ def save(items,series=(),allow_history=False,connector=False,trades=None):
             db.execute('DELETE FROM snapshots WHERE source=? AND day=? AND id NOT IN (SELECT id FROM snapshots WHERE source=? AND day=? ORDER BY id DESC LIMIT 120)',(key,day,key,day))
         if connector:
             checked_at=items[0]['at']
+            if market:
+                portfolio.save_market(db,market,items[0]['rows'],checked_at,number)
             journal.checked(db,'positions',checked_at,len(items[0]['rows']))
             if trades is not None:
                 journal.store_trades(db,trades,checked_at,number)
@@ -100,16 +105,12 @@ def save(items,series=(),allow_history=False,connector=False,trades=None):
 def read():
     with database() as db:
         db.execute('BEGIN')
-        return dict(journal=journal.read(db),netHistory=db.execute("""WITH per_day AS (
-            SELECT day, SUM(json_extract(payload,'$.total')/json_extract(payload,'$.fx')) total,
-            COUNT(*) n FROM snapshots WHERE id IN (SELECT MAX(id) FROM snapshots GROUP BY source,day)
-            GROUP BY day)
-            SELECT day,total FROM per_day WHERE n=? ORDER BY day""",(len(SOURCES),)).fetchall(),
-                    accounts={k:s for k in sorted(SOURCES) if (s:=latest(db,k))},
-                    history=db.execute('SELECT * FROM series ORDER BY day').fetchall(),
-                    bankHistory=db.execute("""SELECT source,day,json_extract(payload,'$.total')
-                      FROM snapshots WHERE id IN (SELECT max(id) FROM snapshots
-                      WHERE source!='ib' GROUP BY source,day) ORDER BY day""").fetchall(),
+        enabled=portfolio.scope()
+        accounts={k:s for k in enabled if (s:=latest(db,k))}
+        return dict(journal=journal.read(db,enabled),tracks=portfolio.series(db,enabled),
+                    accounts=accounts,enabled=enabled,liquid=portfolio.liquid(accounts),
+                    ibPrices=portfolio.ib_prices(db,accounts),
+                    history=db.execute('SELECT * FROM series ORDER BY day').fetchall() if 'ib' in enabled else [],
                     today=today(),now=int(time.time()))
 
 def broker(data, origin):
@@ -146,7 +147,7 @@ def ingest(data,origin='IBKR · ChatGPT'):
             raise Reject('Date de performance invalide.')
         series.append((d,number(nav),number(ret) if ret is not None else None))
     s=broker(data,origin)
-    save([s],series,connector=True,trades=data.get("trades"))
+    save([s],series,connector=True,trades=data.get("trades"),market=data.get("market"))
     return len(s['rows'])
 
 if __name__=='__main__':
@@ -154,6 +155,8 @@ if __name__=='__main__':
     init()
     data=json.load(sys.stdin)
     if set(data)=={'trades'} and data['trades']:
+        if 'ib' not in portfolio.scope():
+            raise Reject('IBKR disabled')
         with database() as db:
             journal.store_trades(db,data['trades'],int(time.time()),number)
         print('Executions checked:',len(data['trades']))

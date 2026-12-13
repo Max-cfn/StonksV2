@@ -1,5 +1,6 @@
 from datetime import date
 import re
+from portfolio import scope
 from ledger import read, save, number, line, snapshot, today, Reject
 
 DIRECT=('lcl','a','youth','life','loan')
@@ -22,6 +23,8 @@ def capture(data,origin='Chrome'):
     if not isinstance(data,dict) or not data:
         raise Reject('Format inattendu.')
     for key, raw in data.items():
+        if key!='external' and key not in scope():
+            continue
         if key=='external':
             if 'pea' not in data or len(raw)!=5 or number(raw[-1])>0:
                 raise Reject('Comptes externes invalides.')
@@ -51,6 +54,14 @@ def capture(data,origin='Chrome'):
             if abs(total-cash-sum(r['value'] for r in rows))> (max(5,abs(total)*.001) if key=='ib' else max(.04,.006*len(rows))):
                 raise Reject('Le détail ne correspond pas au total.')
             extra={}
+            if key=='tr':
+                # A daily value is not proof of a new quantity. Keep dated detail
+                # only while the same holding has the same displayed valuation.
+                old=existing.get('tr',{}).get('rows',[])
+                for row in rows:
+                    prior=next((x for x in old if x['name']==row['name']),None)
+                    if prior and prior.get('qty') is not None and abs(prior['value']-row['value'])<.005:
+                        row.update(prior)
             if key=='ib':
                 old=existing.get('ib',{})
                 detail={k:number(v) for k,v in raw.get('cashDetail',{}).items() if k in ('EUR','USD')}

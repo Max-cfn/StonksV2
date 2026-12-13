@@ -14,15 +14,23 @@ prices={}
 attempt=0
 
 def symbols(accounts):
-    out={'EURUSD=X':'USD'}
+    out={'EURUSD=X':'USD'} if 'ib' in accounts else {}
     for r in accounts.get('ib',{}).get('rows',[]):
         if re.fullmatch('[A-Z]{1,6}',r['name']) and r['currency']=='USD':
             out[r['name']]='USD'
     for r in accounts.get('pea',{}).get('rows',[]):
-        if ticker:=PARIS_MAP.get(r['isin']):
+        if (ticker:=PARIS_MAP.get(r['isin'])) and re.fullmatch(r'[A-Z0-9.\-]{1,24}',ticker):
             out[ticker]='EUR'
+    for r in accounts.get('tr',{}).get('rows',[]):
+        if pair:=TR_MAP.get(r['name']):
+            symbol,currency=pair
+            if re.fullmatch(r'[A-Z0-9.\-]{1,24}',symbol) and currency in ('EUR','USD'):
+                out[symbol]=currency
+                if currency=='USD':
+                    out['EURUSD=X']='USD'
     return out
 
+TR_MAP=json.loads(os.getenv('TR_MARKETS','{}'))
 PARIS_MAP=json.loads(os.getenv('MARKET_MAP','{}'))
 LABELS=json.loads(os.getenv('ASSET_NAMES','{}'))
 
@@ -37,12 +45,14 @@ def quote(pair):
         stamp=int(m['regularMarketTime'])
         if m['currency']!=currency or m['symbol']!=ticker or price<=0 or not -120<time.time()-stamp<5*86400:
             return
-        return ticker,dict(price=price,time=stamp,currency=currency)
+        return ticker,dict(price=price,time=stamp,currency=currency,provider="Yahoo Finance")
     except Exception:
         return
 
 def refresh():
     global prices,attempt
+    if os.getenv('MARKET_QUOTES','1')=='0':
+        return
     if not lock.acquire(False):
         return
     try:

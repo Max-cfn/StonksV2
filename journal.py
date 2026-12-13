@@ -61,12 +61,16 @@ def changes(before,after):
                    before=a['qty'] if a else 0,after=b['qty'] if b else 0,
                    start=before['date'],day=after['date'])
 
-def read(db):
+def read(db,enabled):
     result=[]
     checks={k:{'at':t,'count':n} for k,t,n in db.execute('SELECT * FROM last_check')}
     fills=db.execute('SELECT ts,symbol,side,qty,price,currency FROM fills ORDER BY ts DESC,digest LIMIT 200').fetchall()
+    if 'ib' not in enabled:
+        fills,checks=[],{}
     comparisons={}
     for key in ('ib','pea','tr'):
+        if key not in enabled:
+            continue
         daily=db.execute("""SELECT payload FROM snapshots WHERE id IN
             (SELECT max(id) FROM snapshots WHERE source=? GROUP BY day ORDER BY day DESC LIMIT 32)
             ORDER BY day DESC""",(key,)).fetchall()

@@ -14,41 +14,33 @@ A private, read-only portfolio dashboard in French. It consolidates a USD broker
 
 Requires Docker Compose v2, Python 3.11+, OpenSSL and a Tailscale node owned by the intended user. Use a dedicated machine or a trusted host. Serve forwards identity headers. Never put this service behind Funnel or an untrusted proxy.
 
-Run as an administrator in this checkout, on a fresh install. Use a free port in place of 8445 if needed. Create the local configuration once. Preserve it across upgrades.
+Each person runs **their own copy** on a trusted Linux server. Cloning the repository does not grant access to data, a Tailscale network, a broker, or the owner's scheduled tasks. The default profile supports a single USD IBKR account and the French web views described in [docs/data.md](docs/data.md). It is not a multi-user hosted service.
+
+Choose an unused HTTPS port and the desired accounts. With an active Tailscale session, run the following from the repository root on a fresh machine. The setup command refuses to overwrite an existing profile.
 
 ```sh
-umask 077
-mkdir -p /etc/stonks-portal
-python3 icons.py
-python3 - <<'PY'
-import json, hashlib, subprocess
-from pathlib import Path
-from package_reader import build
-status=json.loads(subprocess.check_output(['tailscale','status','--json']))
-node=status['Self']
-assert not node.get('Tags')
-login=status['User'][str(node['UserID'])]['LoginName']
-assert login
-host=node['DNSName'].rstrip('.')+':8445'
-key=subprocess.check_output(['openssl','genrsa','2048'])
-pub=subprocess.check_output(['openssl','rsa','-pubout','-outform','DER'],input=key)
-import base64
-public=base64.b64encode(pub).decode()
-eid=build(host,public,'public/reader.zip')
-with Path('/etc/stonks-portal/owner.env').open('x') as out:
-    print('PORTAL_HOST='+host,file=out)
-    print('OWNER_SHA='+hashlib.sha256(login.lower().encode()).hexdigest(),file=out)
-    print('EXT_ID='+eid,file=out)
-    print('READER_PUBLIC_KEY='+public,file=out)
-PY
-docker compose up -d --build
-tailscale serve --bg --https=8445 http://127.0.0.1:8795
+sudo python3 setup_portal.py --accounts ib,pea,bourso,tr
+sudo docker compose up -d --build
+sudo tailscale serve --bg --https=8445 http://127.0.0.1:8795
 tailscale serve status
 ```
 
-Open the indicated tailnet-only address on a second device signed in to the same Tailscale user. The loopback port must return 403 without the Serve identity. Local administrators can read the volume or emulate headers, so secure the host. The SQLite volume is persistent and is not independently encrypted. Use encrypted storage and protect backups. A new clone needs the original configuration and reader public key to rebuild an extension with the same ID.
+Omit --accounts to enable all supported sources. The configuration is in /etc/stonks-portal/owner.env. On upgrades run `sudo python3 setup_portal.py --rebuild` before rebuilding the image to preserve the extension ID. Use the same HTTPS port for setup and Serve. Do not mix profiles or share volumes across owners. Start with an empty volume. Import your own data through the browser reader or the standard input importer. No sample financial values are included.
 
-Optional settings in the environment file are ASSET_NAMES (JSON dictionary of symbol or ISIN to display name) and MARKET_MAP (JSON dictionary of supported PEA ISINs to EUR quote symbols). Do not commit the environment file, compiled extension, private mappings, screenshots or database. Generate the icons and extension before each build. Use `python3 package_reader.py "$PORTAL_HOST" "$READER_PUBLIC_KEY"` with the original values and check that EXT_ID matches.
+| PORTAL_ACCOUNTS key | Included data |
+| --- | --- |
+| ib | Interactive Brokers stocks, USD base, EUR and USD cash |
+| pea | BoursoBank PEA, including its cash |
+| bourso | BoursoBank current account |
+| tr | Trade Republic securities and cash |
+| lcl | LCL current account |
+| a, youth | Livret A and Livret Jeune |
+| life | LCL life insurance |
+| loan | Outstanding LCL study loan |
+
+Choose keys separated by commas without spaces. Changing the selection filters ingestion and display. It does not erase previously stored readings. For strict data minimization, load the reader only for the views you intend to use. The reader is optional, requires reloading the relevant page on login, and does not unlock any institution. Some bank layouts differ between users. New banks, additional accounts of the same type and other currencies require code changes.
+
+Optional settings in the environment file are ASSET_NAMES (JSON symbol or ISIN to display name), MARKET_MAP (JSON PEA ISIN to EUR quote symbol) and TR_MARKETS (JSON display name to [quote symbol, currency]). Use single quotes around JSON in the environment file. Set MARKET_QUOTES=0 to avoid sending reference symbols to Yahoo. Never commit the environment file, compiled extension, private mappings, screenshots or database. SQLite is not encrypted by the app. Protect the host, use encrypted storage and prevent untrusted processes from reaching the local listener.
 
 ## Daily positions
 

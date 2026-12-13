@@ -28,7 +28,7 @@ def authorized(env):
 def api(env,path,method):
     if path=='/api/state' and method=='GET':
         d=ledger.read()
-        return dict(**d,quotes=quotes.prices,map=quotes.PARIS_MAP,labels=quotes.LABELS,quoteCheck=quotes.attempt)
+        return dict(**d,quotes=quotes.prices,map=quotes.PARIS_MAP,trMap=quotes.TR_MAP,labels=quotes.LABELS,quoteCheck=quotes.attempt)
     if method!='POST' or env.get('CONTENT_TYPE','').split(';')[0]!='application/json':
         raise PermissionError
     origin=env.get('HTTP_ORIGIN','')

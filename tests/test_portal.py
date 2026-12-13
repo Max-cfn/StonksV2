@@ -1,7 +1,7 @@
 from unittest import TestCase
 from unittest.mock import patch
 import hashlib,io,json,tempfile,os
-import ledger, journal
+import ledger, journal, portfolio
 from capture import capture
 import server
 
@@ -106,3 +106,37 @@ class TestPortal(TestCase):
         self.assertNotIn('fills',ledger.read()['journal']['checks'])
         ledger.save([item],connector=True,trades=[])
         self.assertEqual(ledger.read()['journal']['checks']['fills']['count'],0)
+
+    def test_account_scope_without_example_data(self):
+        with patch.dict(os.environ,PORTAL_ACCOUNTS='ib,bourso'):
+            self.assertEqual(ledger.read()['accounts'],{})
+            ledger.save([ledger.snapshot('bourso',7,7,[],'Test'),ledger.snapshot('lcl',18,18,[],'Test')])
+            self.assertEqual(set(ledger.read()['accounts']),{'bourso'})
+            self.assertEqual(ledger.read()['tracks']['net'],[])
+    def test_consolidated_series(self):
+        with patch.dict(os.environ,PORTAL_ACCOUNTS='ib,bourso,loan'):
+            for key,day,amount,fx in [('ib','2025-01-01',120,1.2),('loan','2025-01-02',-40,1),
+                                     ('bourso','2025-01-02',50,1),('ib','2025-01-03',132,1.2)]:
+                ledger.save([ledger.snapshot(key,amount,0,[],'Test',day=day,fx=fx)])
+            out=ledger.read()['tracks']
+            self.assertEqual(out['net'],[['2025-01-02',110,1],['2025-01-03',120,2]])
+            self.assertEqual(out['gross'][-1][1],160)
+            self.assertEqual(out['bank'],[['2025-01-02',50,0]])
+    def test_cash_excludes_insurance_and_debt(self):
+        accounts={k:ledger.snapshot(k,v,c,[],'Test',fx=fx) for k,v,c,fx in
+                  [('ib',120,12,1.2),('life',50,None,1),('loan',-10,None,1),
+                   ('bourso',20,20,1),('a',30,30,1),('pea',50,5,1)]}
+        amounts=portfolio.liquid(accounts)
+        self.assertEqual([amounts['bank'],amounts['broker'],amounts['total']],[50,15,65])
+    def test_quote_not_mixed_into_balance(self):
+        item=ledger.snapshot('ib',100,0,[ledger.line('ABC',2,50,100)],'Test')
+        ledger.save([item],connector=True,market={'ABC':[55,1736410700,10]})
+        d=ledger.read()
+        self.assertEqual(d['ibPrices']['ABC']['price'],55)
+        self.assertEqual(d['accounts']['ib']['total'],100)
+    def test_valuation_only_does_not_invent_new_quantities(self):
+        ledger.save([ledger.snapshot('tr',100,0,[ledger.line('Test',10,10,100)],'Test')])
+        capture({'tr':{'total':100,'cash':0,'rows':[['Test',100]]}})
+        self.assertEqual(ledger.read()['accounts']['tr']['rows'][0]['qty'],10)
+        capture({'tr':{'total':110,'cash':0,'rows':[['Test',110]]}})
+        self.assertIsNone(ledger.read()['accounts']['tr']['rows'][0]['qty'])
