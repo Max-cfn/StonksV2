@@ -6,7 +6,7 @@ A private, read-only portfolio dashboard in French. It consolidates a USD broker
 
 - The browser reads the dashboard every 15 seconds while visible. This request does not authenticate with a bank.
 - The optional Chrome reader checks supported French portfolio pages every 15 seconds. It sends changed values plus a heartbeat every two minutes while the matching view is available. The website may display cached data. A read timestamp is not an exchange timestamp.
-- The IBKR importer also accepts an explicit account snapshot and optional PortfolioAnalyst time series through standard input. No API credentials, cookies, account numbers, login form content or personal configuration belong in this repository.
+- The IBKR importer also accepts an explicit account snapshot and optional executions and PortfolioAnalyst time series through standard input. No API credentials, cookies, account numbers, login form content or personal configuration belong in this repository.
 - The server checks public quote symbols on Yahoo Finance during the workweek. Only symbols are requested. Prices may be delayed or unavailable. The dashboard keeps them separate from account values.
 - No orders, transfers or bank login automation. No external fonts, analytics or offline balance cache.
 
@@ -49,6 +49,10 @@ tailscale serve status
 Open the indicated tailnet-only address on a second device signed in to the same Tailscale user. The loopback port must return 403 without the Serve identity. Local administrators can read the volume or emulate headers, so secure the host. The SQLite volume is persistent and is not independently encrypted. Use encrypted storage and protect backups. A new clone needs the original configuration and reader public key to rebuild an extension with the same ID.
 
 Optional settings in the environment file are ASSET_NAMES (JSON dictionary of symbol or ISIN to display name) and MARKET_MAP (JSON dictionary of supported PEA ISINs to EUR quote symbols). Do not commit the environment file, compiled extension, private mappings, screenshots or database. Generate the icons and extension before each build. Use `python3 package_reader.py "$PORTAL_HOST" "$READER_PUBLIC_KEY"` with the original values and check that EXT_ID matches.
+
+## Daily positions
+
+Open Positions for the journal of IBKR fills and daily position changes. A scheduled external reader can push daily snapshots and executions over standard input. See [the data specification](docs/data.md) for input formats, display limits and the distinction between an execution, a change in quantity and a change in market value. The dashboard cannot renew expired bank sessions.
 
 ## Activate the reader
 

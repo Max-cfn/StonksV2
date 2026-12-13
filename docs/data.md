@@ -22,3 +22,9 @@ The NAV chart includes transfers. Performance rebases the TWR series at the firs
 ## Maintainability
 
 A single Python service and SQLite database avoid an external identity provider and background password storage. Retain the latest 120 observations per source per day. Make database backups with the SQLite backup API. Review the reader as website markup changes. Restore by deploying a verified release against the original volume and local configuration. Do not revert to the old upstream sync workflow automatically.
+
+## Reading position changes
+
+The connector imports execution records separately from position snapshots. The optional trades array contains one row per confirmed USD stock or ETF fill, with values in this order: unique execution identifier, UTC ISO timestamp, symbol, BUY or SELL, filled quantity, price, USD. The importer hashes the execution identifier before writing to disk. No order ID or account number is needed. A repeated fill is ignored. A conflicting fill fails the batch. Cash conversions and commissions are not included. Trade-only batches can be sent separately to the same entry point when the transport has a small payload limit.
+
+Each daily comparison uses the last available observation of two consecutive observed dates, over up to 32 calendar observations per source. Only symbols and quantities are compared. Transfers and splits are not classified as fills. The Trade Republic view exposes valuations only, so it only contributes changes in membership. Executions can include round trips that daily deltas miss. The server exposes up to 200 recent fills and 150 changes. Last check timestamps are recorded independently of the browser heartbeat. The server does not store a connector token or schedule jobs by itself.

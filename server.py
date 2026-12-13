@@ -17,9 +17,9 @@ STATIC={'/':'index.html','/style.css':'style.css','/app.js':'app.js','/mark.svg'
 TYPE={'html':'text/html; charset=utf-8','css':'text/css','js':'text/javascript',
       'webmanifest':'application/manifest+json','svg':'image/svg+xml','png':'image/png','zip':'application/zip'}
 HEADERS=[('Cache-Control','private, no-store'),('Referrer-Policy','no-referrer'),
-         ('X-Content-Type-Options','nosniff'),('X-Frame-Options','DENY'),
+         ('Cross-Origin-Resource-Policy','same-origin'),('X-Content-Type-Options','nosniff'),('X-Frame-Options','DENY'),
          ('Permissions-Policy','camera=(), microphone=(), geolocation=()'),
-         ('Content-Security-Policy',"default-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'; style-src 'self' 'unsafe-inline'")]
+         ('Content-Security-Policy',"default-src 'self'; connect-src 'self'; script-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'; style-src 'self' 'unsafe-inline'")]
 def authorized(env):
     user=env.get('HTTP_TAILSCALE_USER_LOGIN','').strip().lower()
     return bool(user and env.get('HTTP_HOST')==os.environ.get('PORTAL_HOST') and

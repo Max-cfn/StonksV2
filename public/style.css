@@ -24,3 +24,10 @@ dialog{border:none;border-radius:22px;padding:28px;width:min(470px,93%);color:va
 @media(max-width:390px){.wrap{width:calc(100% - 22px)}.card,.grid.top .net{padding:15px}.table{margin-inline:-15px}.row strong,.card .row small,.stats small{font-size:12px}.net .stats strong{font-size:16px}.legend,.legend b,nav a{font-size:12px}.tab button{padding:0 6px}.allocation{gap:6%}.card .row{gap:7px}td:last-child,th:last-child{padding-right:10px}th:first-child,td:first-child{padding-left:10px}th,td{font-size:12px}td strong{max-width:32vw}.tile{width:32px;height:32px}.card h2{font-size:16px}.brand{font-size:21px}.net .stats>div+div{padding-left:10px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 .indicative{margin:18px 0}.indicative strong{font-size:21px;margin-right:10px}.indicative>p{margin-top:12px}.indicative .right{margin:0}.chart>.split{flex-wrap:wrap}@media(max-width:540px){.chart .meta{font-size:11px}.table .name small{font-size:11px}}
+.journal{margin-bottom:18px}.journal .tabletop{flex-wrap:wrap}
+.history-list{max-height:360px;overflow:auto;margin:8px 0 12px}
+.trade{display:grid;grid-template-columns:1fr 1.3fr 1fr .8fr;align-items:center;gap:14px;border-top:1px solid var(--line);padding:13px 10px 13px 0;font-size:14px}
+.trade-symbol{display:flex;align-items:center;gap:12px}.trade-symbol .chip{min-width:61px;justify-content:center}
+.trade-price,.trade strong{text-align:right}.trade-price{color:var(--mute)}
+.trade b{overflow-wrap:anywhere}
+@media(max-width:740px){.trade{grid-template-columns:1fr auto;gap:5px 9px;padding-right:2px}.trade small{grid-column:1;grid-row:2;font-size:11px}.trade strong{grid-column:2;grid-row:1}.trade-price{font-size:12px}.trade-symbol{gap:7px}.journal .tab{width:100%}.journal .tab button{flex:1;padding-inline:4px}.history-list{max-height:335px}}

@@ -6,7 +6,7 @@ const codes={ib:'IB',tr:'TR',pea:'B+',bourso:'B+'}, colors=['#1b7659','#88b598',
 const icons={eye:'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Zm13 0a3 3 0 1 1-6 0 3 3 0 1 1 6 0',hide:'M3 3l18 18M10 5q7-1 12 7l-3 4m-3 2Q8 22 2 12l3-4m5 2a3 3 0 0 0 4 4',sync:'M3 11a9 9 0 0 1 15-6l3 3m0-5v5h-5m5 5a9 9 0 0 1-15 6l-3-3m0 5v-5h5',arrow:'M5 12h14m-6-6 6 6-6 6',clock:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l3 2',up:'M5 19 19 5M6 5h13v13',down:'M5 5l14 14M6 19h13V6',lock:'M6 10V8a6 6 0 0 1 12 0v2M4 10h16v11H4zM12 14v3'}
 const icon=(key,s=18)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${icons[key]}"/></svg>`
 const esc=x=>String(x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c])
-let data,accounts={},rows=[],groups=[],hidden=localStorage.getItem('mask')==='yes',period=90,mode='nav',filter='all',search='',sort='value',sign=-1,noticeTimer,chartPoints=[],busy=false
+let journalView='fills',data,accounts={},rows=[],groups=[],hidden=localStorage.getItem('mask')==='yes',period=90,mode='nav',filter='all',search='',sort='value',sign=-1,noticeTimer,chartPoints=[],busy=false
 const num=(n,d=2)=>Number(n).toLocaleString('fr-FR',{minimumFractionDigits:d,maximumFractionDigits:d})
 const money=(n,c='EUR')=>n==null?'—':hidden?'••••':num(n)+(c==='USD'?' $':' €')
 const pct=(n,d=1)=>(n>0?'+':'')+num(n,d)+' %'
@@ -140,12 +140,41 @@ function fx(){
   const s=accounts.ib
   return s?`<p class="notice">Conversion IBKR du ${day(s.fxDate||s.date,true)} · 1 € = ${num(s.fx,6)} $. Les montants sont arrondis après conversion.</p>`:''
 }
+
+const parisDay=t=>new Date(t*1000).toLocaleDateString('sv-SE',{timeZone:'Europe/Paris'})
+function checkStamp(s){
+  if(!s)return 'Aucun relevé'
+  return day(parisDay(s.at),true)+' · '+time(s.at)
+}
+function journalSection(){
+  const {checks,fills,changes,comparisons}=data.journal||{checks:{},fills:[],changes:[],comparisons:{}}
+  const quantity=v=>hidden?'••••':v==null?'—':Number(v).toLocaleString('fr-FR',{maximumFractionDigits:8})
+  const states={added:'Entrée',removed:'Sortie',increased:'Renforcement',reduced:'Réduction'}
+  const status=checks.positions&&data.now-checks.positions.at>36*3600?'Dernière lecture IBKR il y a plus de 36 h. Vérifie le connecteur.':''
+  const cmp=Object.entries(comparisons).map(([k,range])=>`${labels[k]} · ${day(range[0])} au ${day(range[1])}`)
+  return `<section class="card journal" id="journal">
+      <div class="split tabletop"><h2>Journal des positions</h2>${tab([['fills','Ordres exécutés'],['changes','Écarts par jour']],journalView,'activity')}</div>
+      ${status?`<p class="note">${status}</p>`:''}
+      ${journalView==='fills'?`<p class="notice">IBKR · Actions et ETF en dollars · Dernière vérification des exécutions le ${checkStamp(checks.fills)}</p>
+      ${fills.length?`<div class="history-list">${fills.map(([ts,symbol,side,qty,price,currency])=>`<div class="trade"><div class="trade-symbol"><span class="chip ${side==='BUY'?'pos':'neg'}">${side==='BUY'?'Achat':'Vente'}</span><b>${esc(symbol)}</b></div><small>${day(parisDay(ts),true)} · ${time(ts)}</small><span class="trade-price">${quantity(qty)} × ${money(price,currency)}</span><strong>${money(qty*price,currency)}</strong></div>`).join('')}</div>
+      <p class="sub">Montants bruts hors frais, par exécution. Les conversions de devises sont exclues.</p>`:'<p class="notice">Aucune exécution enregistrée.</p>'}`:
+      `<p class="notice">Comparaison des dernières lectures de chaque journée, hors mouvements de cours. Un écart de quantité peut aussi provenir d’un transfert ou d’une division d’actions.</p>
+       ${changes.length?`<div class="history-list">${changes.map(r=>`<div class="trade"><b>${esc(displayNames[r.symbol]||r.name)}</b><small>${labels[r.key]} · ${day(r.start)} au ${day(r.day)}</small><span class="trade-price">${states[r.state]}</span><strong>${r.key==='tr'?'—':quantity(r.before)+' → '+quantity(r.after)}</strong></div>`).join('')}</div>`:
+       `<p class="notice">${cmp.length?'Aucun changement de position détecté sur les journées comparables.':'Première lecture enregistrée. Les écarts apparaîtront après une deuxième journée de données.'}</p>`}
+       <p class="sub">${cmp.length?'Dernières comparaisons · '+cmp.join(' / ')+'. ':''}Pour Trade Republic, seules les entrées et sorties de lignes sont visibles.</p>`}
+    </section>`
+}
+
 function sources(){
-  const cards=[['ib','Interactive Brokers','Ouvre Portefeuille puis Positions. Laisse la table et les liquidités affichées en français. L’historique provient de PortfolioAnalyst, indépendamment des lectures Chrome.','https://www.interactivebrokers.co.uk/portal/'],
+  const cards=[['ib','Interactive Brokers','Pour une lecture ponctuelle, affiche Positions et les liquidités en français. Le connecteur quotidien fonctionne indépendamment des onglets.','https://www.interactivebrokers.co.uk/portal/'],
   ['pea','BoursoBank','Ouvre le détail du PEA et son onglet Positions. Le solde courant et les éventuels comptes LCL agrégés sont lus dans le menu des comptes.','https://clients.boursobank.com/'],
   ['lcl','LCL','Consulte les synthèses Compte et Épargne. Ouvre le détail du prêt pour lire le capital restant dû. Le montant emprunté ne sert jamais de dette.','https://monespace.lcl.fr/synthese/compte'],
   ['tr','Trade Republic','Sur le tableau de bord, ouvre le volet Épargne et garde les titres visibles. La liste indique les valorisations, sans les quantités ni les prix de revient.','https://app.traderepublic.com/']]
-  return `<section class="card"><div class="split"><h2>Lecture des onglets Chrome</h2><span class="chip">${icon('lock',14)} Tailscale</span></div><p class="notice">L’extension vérifie toutes les 15 secondes les vues ouvertes sur le PC. Chrome peut ralentir les onglets en arrière-plan. Une lecture indique quand le montant était affiché, sans garantir l’heure de cotation. Après une déconnexion, reconnecte-toi sur le site concerné et recharge sa vue.</p>
+  return `<section class="card"><div class="split tabletop"><h2>Relevé quotidien IBKR</h2><a href="#positions" class="linky">Journal des positions ↗</a></div>
+    <p class="notice">Les lectures du connecteur ne nécessitent pas d’onglet ouvert. Les autres établissements dépendent des vues Chrome. Vérifie les heures de lecture ci-dessous si la synchronisation s’interrompt.</p>
+    ${line('Dernier relevé des positions',checkStamp(data.journal?.checks?.positions))}
+    ${line('Dernier relevé des exécutions',checkStamp(data.journal?.checks?.fills))}</section>
+    <section class="card foot"><div class="split"><h2>Lecture des onglets Chrome</h2><span class="chip">${icon('lock',14)} Tailscale</span></div><p class="notice">L’extension vérifie toutes les 15 secondes les vues ouvertes sur le PC. Chrome peut ralentir les onglets en arrière-plan. Une lecture indique quand le montant était affiché, sans garantir l’heure de cotation. Après une déconnexion, reconnecte-toi sur le site concerné et recharge sa vue.</p>
     <details><summary class="linky">Installer ou réinstaller la liaison</summary><p class="notice">Décompresse <a class="linky" href="/reader.zip" download>l’extension de ce portail</a> dans un dossier permanent. Dans chrome://extensions, active le mode développeur puis choisis « Charger l’extension non empaquetée ». Sélectionne le dossier décompressé et recharge les onglets concernés. Le badge OK confirme l’envoi. La désactivation de l’extension arrête les lectures.</p></details></section>
     <div class="linkbox">${cards.map(([k,t,d,url])=>`<section class="card"><div class="flex">${tile(k)}<div><h2>${t}</h2><p class="sub">${accounts[k]?.origin||'Aucune lecture'} · ${stamp(accounts[k])}</p></div></div><p class="notice">${d}</p><a class="linky" href="${url}" target="_blank" rel="noopener noreferrer">Ouvrir ${t} ↗</a></section>`).join('')}</div>
     <section class="card foot"><h2>Sur ton téléphone</h2><p class="notice">Active Tailscale. Sur iPhone, ouvre ce portail dans Safari puis choisis Partager et Sur l’écran d’accueil. Sur Android, utilise Installer l’application dans Chrome. Le portail ne garde aucun solde hors connexion.</p></section>`
@@ -180,7 +209,7 @@ function render(){
   document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('active',a.hash==='#'+page))
   const freshest=all.length?Math.max(...all.map(a=>a.at)):0
   main.innerHTML=`<div class="title"><h1>${pages[page]||pages.accueil}</h1><div class="meta">${icon('clock',15)} ${freshest?'Dernière lecture · '+day(new Date(freshest*1000).toLocaleDateString('sv-SE',{timeZone:'Europe/Paris'}))+' à '+time(freshest):'Aucune lecture'}</div></div>${warning?`<div class="note">${warning}</div>`:''}`+
-    (page==='positions'?marketCard()+positions(true):page==='comptes'?accountsPage():page==='sources'?sources():
+    (page==='positions'?journalSection()+marketCard()+positions(true):page==='comptes'?accountsPage():page==='sources'?sources():
     `<div class="grid top">${headline(gross,-euro('loan'))}${allocation(gross)}</div><div class="grid lower">${chart()}${accountsCard()}</div>${positions(false)}${marketCard()}`)+
     `<footer class="foot"><p>${active.length?active.length+' comptes lus par Chrome depuis moins de 3 min.':'Derniers soldes enregistrés. Pas de liaison Chrome active depuis 3 min.'} <a class="linky" href="#sources">Gérer les connexions</a></p><p>Actualiser relit le serveur et vérifie les cours indicatifs Yahoo Finance, sans forcer une connexion bancaire. Les cours indicatifs sont visibles dans le détail des titres et exclus du total.</p>${page==='comptes'?'':fx()}</footer>`
   table();draw()
@@ -190,6 +219,7 @@ function render(){
 document.addEventListener('click',e=>{
   const el=e.target.closest('button,[data-row]');if(!el)return
   const d=el.dataset
+  if(d.activity){journalView=d.activity;render();return}
   if(d.info)details(d.info)
   if(d.group)details('g'+d.group)
   if(d.mode||d.period){if(d.period)period=Number(d.period);if(d.mode)mode=d.mode;render()}
@@ -215,7 +245,7 @@ async function load(force=false){
     if(!response.ok)throw Error()
     const old=data
     data=await response.json()
-    if(!old||force||old.quoteCheck!==data.quoteCheck||$('#offline')||JSON.stringify(old.accounts)!==JSON.stringify(data.accounts)||old.today!==data.today||Math.floor(old.now/60)!==Math.floor(data.now/60)){
+    if(!old||force||JSON.stringify(old.journal?.checks)!==JSON.stringify(data.journal?.checks)||old.quoteCheck!==data.quoteCheck||$('#offline')||JSON.stringify(old.accounts)!==JSON.stringify(data.accounts)||old.today!==data.today||Math.floor(old.now/60)!==Math.floor(data.now/60)){
       if(!document.activeElement?.matches('input,select,summary')&&!$('details[open]'))render()
     }else derive()
     if(force)msg('Serveur relu. Les heures de lecture figurent sous chaque solde.')

@@ -1,4 +1,5 @@
 """One immutable observation per source, last successful observation wins."""
+import journal
 import json
 import math
 import os
@@ -51,7 +52,7 @@ def database():
 
 def init():
     with database() as db:
-        db.executescript("""
+        db.executescript(journal.SCHEMA+"""
         CREATE TABLE IF NOT EXISTS snapshots(
             id INTEGER PRIMARY KEY, source TEXT, day TEXT, payload TEXT NOT NULL);
         CREATE INDEX IF NOT EXISTS by_day ON snapshots(source,day DESC,id DESC);
@@ -62,7 +63,7 @@ def latest(db,key):
     r = db.execute('SELECT payload FROM snapshots WHERE source=? ORDER BY day DESC,id DESC LIMIT 1',(key,)).fetchone()
     return json.loads(r[0]) if r else None
 
-def save(items,series=(),allow_history=False):
+def save(items,series=(),allow_history=False,connector=False,trades=None):
     if not items or len(set(i['key'] for i in items))!=len(items):
         raise Reject('Lecture incomplète ou plusieurs comptes du même type.')
     with database() as db:
@@ -77,6 +78,11 @@ def save(items,series=(),allow_history=False):
                        (key,day,json.dumps(s,allow_nan=False)))
             # Bound intraday storage. Retain the last observation of every day.
             db.execute('DELETE FROM snapshots WHERE source=? AND day=? AND id NOT IN (SELECT id FROM snapshots WHERE source=? AND day=? ORDER BY id DESC LIMIT 120)',(key,day,key,day))
+        if connector:
+            checked_at=items[0]['at']
+            journal.checked(db,'positions',checked_at,len(items[0]['rows']))
+            if trades is not None:
+                journal.store_trades(db,trades,checked_at,number)
         if series:
             # A rolling window may have a different cumulative return base.
             last=db.execute('SELECT day FROM series ORDER BY day DESC LIMIT 1').fetchone()
@@ -94,7 +100,7 @@ def save(items,series=(),allow_history=False):
 def read():
     with database() as db:
         db.execute('BEGIN')
-        return dict(netHistory=db.execute("""WITH per_day AS (
+        return dict(journal=journal.read(db),netHistory=db.execute("""WITH per_day AS (
             SELECT day, SUM(json_extract(payload,'$.total')/json_extract(payload,'$.fx')) total,
             COUNT(*) n FROM snapshots WHERE id IN (SELECT MAX(id) FROM snapshots GROUP BY source,day)
             GROUP BY day)
@@ -122,6 +128,8 @@ def broker(data, origin):
             raise Reject('Un instrument nécessite une conversion ou un multiplicateur non pris en charge.')
         rows.append(line(p['contract_description'],p['position'],p['market_price'],p['market_value'],
                          p.get('average_price'),p.get('unrealized_pnl'),'USD'))
+    if len(set(r['name'] for r in rows))!=len(rows):
+        raise Reject('Lignes IBKR en double.')
     nav,cash=map(number,(s['net_liquidation'],s['total_cash_value']))
     if abs(nav-cash-sum(x['value'] for x in rows))>max(5,abs(nav)*.01):
         raise Reject('Les positions et les espèces ne correspondent pas au total IBKR.')
@@ -138,10 +146,17 @@ def ingest(data,origin='IBKR · ChatGPT'):
             raise Reject('Date de performance invalide.')
         series.append((d,number(nav),number(ret) if ret is not None else None))
     s=broker(data,origin)
-    save([s],series)
+    save([s],series,connector=True,trades=data.get("trades"))
     return len(s['rows'])
 
 if __name__=='__main__':
     import sys
     init()
-    print('IBKR positions:',ingest(json.load(sys.stdin)))
+    data=json.load(sys.stdin)
+    if set(data)=={'trades'} and data['trades']:
+        with database() as db:
+            journal.store_trades(db,data['trades'],int(time.time()),number)
+        print('Executions checked:',len(data['trades']))
+    else:
+        print('IBKR positions:',ingest(data))
+    print('Stored executions:',len(read()['journal']['fills']))
